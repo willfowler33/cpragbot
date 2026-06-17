@@ -1,0 +1,8 @@
+# Never commit secrets
+.env
+*.env
+!.env.example
+*.json            # cloudflared tunnel creds
+tunnel-token.txt
+*.log
+.DS_Store

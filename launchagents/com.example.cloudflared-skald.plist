@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Runs the Cloudflare tunnel at boot. Place in ~/Library/LaunchAgents/,
+     edit the username path, then:
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.example.cloudflared-skald.plist
+     Token file: ~/.cloudflared/tunnel-token.txt (chmod 600), from the
+     dashboard "Install and run a connector" step. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.example.cloudflared-skald</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>-c</string>
+        <string>exec /opt/homebrew/bin/cloudflared tunnel run --token "$(cat /Users/YOURUSER/.cloudflared/tunnel-token.txt)"</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/Users/YOURUSER/srv/cloudflared.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/YOURUSER/srv/cloudflared.log</string>
+</dict>
+</plist>

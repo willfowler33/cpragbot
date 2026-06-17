@@ -1,0 +1,59 @@
+diff --git a/backend/Dockerfile b/backend/Dockerfile
+index 9f1b259..3fadfdf 100644
+--- a/backend/Dockerfile
++++ b/backend/Dockerfile
+@@ -11,7 +11,8 @@ WORKDIR /app
+ COPY package.json pnpm-lock.yaml ./
+ 
+ # Install all dependencies (including devDependencies for build)
+-RUN pnpm install --frozen-lockfile
++# --dangerously-allow-all-builds: pnpm 10 otherwise blocks esbuild's build script and fails
++RUN pnpm install --frozen-lockfile --dangerously-allow-all-builds
+ 
+ # Copy source code and config
+ COPY tsconfig.json ./
+@@ -33,7 +34,8 @@ WORKDIR /app
+ COPY package.json pnpm-lock.yaml ./
+ 
+ # Install only production dependencies
+-RUN pnpm install --frozen-lockfile --prod
++# --dangerously-allow-all-builds: pnpm 10 otherwise blocks esbuild's build script and fails
++RUN pnpm install --frozen-lockfile --prod --dangerously-allow-all-builds
+ 
+ # Copy built files from builder stage
+ COPY --from=builder /app/dist ./dist
+diff --git a/backend/src/memoProcessingServer/memoOperations.ts b/backend/src/memoProcessingServer/memoOperations.ts
+index 1fd4baa..2c54c0b 100644
+--- a/backend/src/memoProcessingServer/memoOperations.ts
++++ b/backend/src/memoProcessingServer/memoOperations.ts
+@@ -76,12 +76,25 @@ export const createMemoChunks = async (
+ ): Promise<void> => {
+     const chunks = await _chunkMemoContent(content)
+ 
+-    const promises = []
+-    for (let index = 0; index < chunks.length; index++) {
+-        const chunk = chunks[index]
+-        promises.push(_createMemoChunk(em, memoUuid, projectId, chunk.text, index))
++    // PATCH (tcp 2026-06-10): embed in bounded batches instead of unbounded
++    // Promise.all — large documents otherwise exceed the embedding
++    // provider's requests-per-minute limit and fail with 429s.
++    const BATCH_SIZE = parseInt(process.env.EMBEDDING_CONCURRENCY || '25', 10)
++    const memoChunks: MemoChunk[] = []
++    for (let start = 0; start < chunks.length; start += BATCH_SIZE) {
++        const batch = chunks.slice(start, start + BATCH_SIZE)
++        const batchStart = Date.now()
++        const batchResults = await Promise.all(
++            batch.map((chunk, i) => _createMemoChunk(em, memoUuid, projectId, chunk.text, start + i))
++        )
++        memoChunks.push(...batchResults)
++        // Pace batches to ~BATCH_SIZE requests/second so sustained
++        // throughput stays under the provider's RPM limit.
++        const elapsed = Date.now() - batchStart
++        if (elapsed < 1000 && start + BATCH_SIZE < chunks.length) {
++            await new Promise((r) => setTimeout(r, 1000 - elapsed))
++        }
+     }
+-    const memoChunks = await Promise.all(promises)
+     await em.persistAndFlush(memoChunks)
+ }
+ 
